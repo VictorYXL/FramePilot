@@ -49,7 +49,7 @@ six steps using the original window size (not the resized model image) and
 places scroll in the first step. Preview prints these steps; the executor
 plays them as supplied. Replay logs retain the original per-mille predictions.
 
-## Output
+## Replay artifacts
 
 `gameplay.actions.jsonl` is written beside the video. Every 200 ms of video
 time, the client selects the latest presented frame and requests one action
@@ -67,19 +67,109 @@ On Windows 10/11, use the exact title of a restored window. Start with a
 snapshot; this does not contact the model or send input:
 
 ```powershell
-uv run python src\live.py --window "VALORANT" --snapshot output\window.png
+uv run python src\live.py --window "VALORANT" --snapshot window.png
 uv run python src\live.py --window "VALORANT" --steps 3
 ```
 
-The second command captures fresh client-area frames, calls the local endpoint
-and prints predictions without acting. A game using GPU presentation may
-return a blank or stale window capture. Inspect the snapshot before proceeding.
-There is no full-desktop fallback.
+The second command captures the selected HWND using Windows Graphics Capture,
+calls the local endpoint and prints predictions without acting. Each decision
+waits up to five seconds for a newly delivered frame; there is no queued-frame
+or full-desktop fallback. Check the snapshot against the actual game view
+before enabling input.
 
-Only for an application you are authorized to control, add `--execute` to
-send standard Windows input. You have five seconds to focus the target. Hold
+For GameScaling in the practice range, add `--practice-range` to live preview
+or execution. This uses the upstream system-prompt template with VALORANT range
+rules, five prior frame/action pairs (without past reasoning), reasoning enabled
+via `<think>` prefill, a 2048-token output budget, 854x480 frames, and temperature 1.
+The model remains GameScaling-0.8B-S3. Idle predictions remain valid;
+increased activity is not a measure of aiming quality. Replay defaults stay
+unchanged.
+
+The unmodified template in `src\llm_client\prompts\gamescaling_system.txt` is from
+[THUSI-Lab/GameScaling](https://github.com/THUSI-Lab/GameScaling/tree/2ceefe807531bb3b9b8059a3f9e49e4949f5ea25),
+under Apache-2.0 (license included beside the template). Only its game-name,
+rules and key-binding placeholders are filled at runtime. This aligns the
+inference settings, not the game environment or paused-clock evaluation.
+Recorded runs include `config.json` with the full prompt and settings, plus
+completion usage and finish reason in the trace. Invalid or unsupported actions
+are reported and not kept as executed history.
+
+Only for an application you are authorized to control, add `--execute --port COM4`
+to send input through Pico. You have five seconds to focus the target. Hold
 F12 or switch away to stop before further input; held keys/buttons are
 released after each 200 ms chunk. Unsupported keys abort the chunk. A relative
 mouse unit is not a calibrated camera angle; Windows settings and the target
 application affect the result. Input is not guaranteed to be accepted by a
 game. Do not interact with other windows while running this mode.
+
+### Pico executor
+
+For an authorized local test, use `scripts\play_range.cmd` (an alias for
+`scripts\play_range_pico.cmd`) from the repository root
+in an administrator terminal if the game runs elevated. The live runner retains
+its input-integrity preflight.
+It uses the already-installed partner SDK at
+`..\Data\va-input-sim-for-rd`, the existing board firmware, and data port `COM4`.
+Close other serial tools before starting. The local model must already be running.
+The Script2Play launcher waits five seconds, then controls for 30 seconds. Focus
+VALORANT during the countdown. Focus loss does not stop the run; keep the game
+focused throughout. At the deadline, no new actions are sent and an active Pico
+chunk is interrupted with input release. The run prints the location of frames
+and raw predictions.
+
+The equivalent live options are `--execute --practice-range --ready-key
+--port COM4 --duration 30`; use `--pico-sdk PATH` for another SDK location.
+`--duration` and `--steps` are mutually exclusive. The range prompt asks the model
+to aim at a robot's head before firing; this is guidance, not an aiming guarantee.
+Pico is the only executor, including for direct `src\live.py` calls.
+Execution requires `--port`; preview never opens the serial port.
+The adapter checks PONG, requires acknowledgements, releases inputs after each
+chunk and on exit, and never retries motion or falls back to Windows input.
+The supplied firmware has no scroll command: an entire prediction containing
+scroll is logged as unsupported and skipped, not partially executed.
+If serial communication fails, release cannot be guaranteed; disconnect the
+board if input remains held. No firmware or USB identity changes are made.
+
+`scripts\play_range_pico.cmd` runs `src\script2play_live.py` and requires the local
+`script2play` server. It uses the current game window and records a trace.
+The mouse conversion is calibrated from the observed 60-count Pico movement
+and capped at 127 counts per 50-ms report. This is a local calibration, not a
+general guarantee for other sensitivities or resolutions.
+
+## Script2Play screenshot trial (read-only)
+
+`src\script2play_probe.py` evaluates saved screenshots without opening a serial
+port or importing an input executor. It uses Script2Play's brief prompt,
+832-pixel-wide bicubic JPEGs (quality 88), one image without history, no thinking,
+temperature 0.8, top-p 0.99 and a 48-token budget. Stop token IDs come from the
+downloaded checkpoint. Invalid or truncated responses are logged as errors,
+never replaced with idle actions.
+
+The reference request is documented in
+[Script2Play inference](https://github.com/AssetTool-Labs/script2play-inference/tree/36b740d36e68b27670f31285fd699f354dedcac5).
+The default prompt label/task are adapted to VALORANT. For the reference Doom
+label, pass `--game-label "Roblox doom"` and a task beginning with
+`Control the Doom player to complete the task:`.
+
+Download `GameIntelligenceLab/Script2Play-4B` revision
+`0e71811b045e0cbf9c4a0b2cbeb141ed25f91e63` into `..\models\Script2Play-4B`.
+After stopping the existing inference server, run `scripts\serve_script2play.cmd`.
+The server binds only to localhost port 8000 and uses the existing sibling
+`.venv-gamescaling` environment. Do not run both model servers at once.
+The launcher disables FlashInfer sampling on Windows and profiles one
+832-by-480 image with video disabled, avoiding an unnecessary large video warmup.
+`scripts\serve_gamescaling.cmd` restores the previous model after stopping Script2Play.
+
+```powershell
+.\.venv\Scripts\python.exe src\script2play_probe.py path\to\frame.png --repeat 3 --out path\to\script2play-check
+```
+
+The new output directory contains the exact input JPEGs, prompt/request settings,
+raw responses, usage, latency and parsed actions. Script2Play predicts **four
+50-ms groups**, not GameScaling's six groups. Its mouse values use a reference
+gain of **0.15 view degrees per model unit**, not screen per-mille or calibrated
+Pico counts. The probe does not execute them or claim a hit based on a fire prediction.
+
+The current model card does not state a license and the repository has no license
+file. Public download availability is not confirmation of commercial or
+distillation permission; verify those terms with the authors before such use.

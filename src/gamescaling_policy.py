@@ -15,6 +15,10 @@ class GameScalingAction(TypedDict):
 
 
 def parse_action(raw: str) -> GameScalingAction:
+    if "<think>" in raw:
+        if "</think>" not in raw:
+            raise ValueError("Incomplete thinking block; action is not final.")
+        raw = raw.rsplit("</think>", 1)[-1]
     match = re.search(r"<\|action_start\|>([^<>]*)<\|action_end\|>", raw)
     if not match:
         raise ValueError("Missing or incomplete action block.")
@@ -29,17 +33,30 @@ def parse_action(raw: str) -> GameScalingAction:
     return {"mouse_permille": [dx, dy], "scroll_notches": scroll, "held_keys": steps}
 
 
+class InvalidPrediction(ValueError):
+    def __init__(self, raw: str, reason: str):
+        super().__init__(reason)
+        self.raw = raw
+
+
 class GameScalingPolicy:
     def __init__(self, client: BaseClient):
         self.client = client
+        self.last_raw = None
 
     def reset(self) -> None:
         self.client.reset()
+        self.last_raw = None
 
     def act(self, jpeg: bytes, window_size: tuple[int, int]) -> ActionChunk:
         if min(window_size) <= 0:
             raise ValueError("Target window must have positive dimensions.")
-        action = parse_action(self.client.predict(jpeg))
+        raw = self.client.predict(jpeg)
+        self.last_raw = raw
+        try:
+            action = parse_action(raw)
+        except ValueError as exc:
+            raise InvalidPrediction(raw, str(exc)) from exc
         dx, dy = [round(v*n/1000) for v, n in zip(action["mouse_permille"], window_size)]
         steps = action["held_keys"]
         n = len(steps)
