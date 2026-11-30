@@ -85,7 +85,7 @@ class PicoExecutor:
             frame = encode(KEYS[name])
         self.request(frame)
 
-    def execute(self, chunk: ActionChunk, guard):
+    def execute(self, chunk: ActionChunk, guard, on_action=None):
         unknown = {key for step in chunk for key in step.held_keys} - KEYS.keys() - BUTTONS.keys()
         if unknown:
             raise UnsupportedPicoAction(f"Unsupported keys: {sorted(unknown)}")
@@ -103,28 +103,42 @@ class PicoExecutor:
                     return
                 time.sleep(min(.01, remaining))
 
+        def send(action, command):
+            started_ns = time.monotonic_ns()
+            sent_qpc_ns = time.perf_counter_ns()
+            command()
+            ack_qpc_ns = time.perf_counter_ns()
+            if on_action is not None:
+                on_action({**action, "sent_monotonic_ns": started_ns,
+                           "ack_monotonic_ns": time.monotonic_ns(),
+                           "sent_qpc_ns": sent_qpc_ns, "ack_qpc_ns": ack_qpc_ns})
+
         held = set()
         try:
             for step in chunk:
                 wanted = set(step.held_keys)
                 guard()
                 for name in sorted(held-wanted):
-                    self.send_key(name, False)
+                    send({"type": "button_up" if name in BUTTONS else "key_up", "key": name},
+                         lambda: self.send_key(name, False))
                     held.remove(name)
                 for name in sorted(wanted-held):
                     guard()
-                    self.send_key(name, True)
+                    send({"type": "button_down" if name in BUTTONS else "key_down", "key": name},
+                         lambda: self.send_key(name, True))
                     held.add(name)
                 if step.dx or step.dy:
                     guard()
-                    self.request(self.protocol.encode_mouse_move(step.dx, step.dy))
+                    send({"type": "mouse_move", "dx": step.dx, "dy": step.dy, "unit": "pico_count"},
+                         lambda: self.request(self.protocol.encode_mouse_move(step.dx, step.dy)))
                 guarded_sleep(step.duration_us/1_000_000)
         finally:
             try:
                 failures = []
                 for name in sorted(held):
                     try:
-                        self.send_key(name, False)
+                        send({"type": "button_up" if name in BUTTONS else "key_up", "key": name},
+                             lambda: self.send_key(name, False))
                     except OSError as exc:
                         failures.append(exc)
                 if failures:

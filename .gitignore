@@ -207,21 +207,11 @@ marimo/_lsp/
 __marimo__/
 
 output/
-world/
-world.*/
-.github/
-game/resources/VoxeLibre/
-luanti/
-!patches/
-!patches/luanti/
-!patches/luanti/**
 uv.lock
 *.mp4
-# superpowers spec/plan artifacts (not part of the repo)
-docs/superpowers/
-# Game source checkout, same as luanti/ above. Left untracked it also landed in every
-# benchmark run's code snapshot -- save_code_snapshot tars each untracked path, and the
-# Rust target/ dir alone is 8G, so a run spent its whole window gzipping instead of playing.
-veloren/
-.azure_jobs
-/benchmark_code_snapshot/
+*.safetensors
+*.ckpt
+*.pt
+/data/
+/models/
+/training-runs/

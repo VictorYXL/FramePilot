@@ -43,7 +43,7 @@ def main():
     limit.add_argument("--duration", type=float, help="Input time budget in seconds after readiness")
     parser.add_argument("--port", help="Pico data serial port, e.g. COM4")
     parser.add_argument("--pico-sdk", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "Data" / "va-input-sim-for-rd")
+                        default=Path(__file__).resolve().parents[2] / "tools" / "partner" / "va-input-sim-for-rd")
     parser.add_argument("--ready-key", action="store_true", help="Wait for F8 in the practice range instead of a countdown")
     parser.add_argument("--record-dir", type=Path, help="Record decision images and action trace in a new directory")
     parser.add_argument("--practice-range", action="store_true",

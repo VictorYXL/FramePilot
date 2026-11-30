@@ -2,8 +2,7 @@
 setlocal
 cd /d "%~dp0" || exit /b 1
 
-set "PYTHON=F:\GameSkill\.venv-gamescaling\Scripts\python.exe"
-set "FFMPEG=C:\Users\Yang\AppData\Local\Programs\ffmpeg\bin\ffmpeg.exe"
+set "PYTHON=%~dp0..\.venv-gamescaling\Scripts\python.exe"
 set "TEACHER=%~dp0src\yolo_rule_teacher.py"
 if defined FRAMEPILOT_RUNS_DIR (set "RECORD_ROOT=%FRAMEPILOT_RUNS_DIR%") else (set "RECORD_ROOT=%TEMP%\FramePilot\yolo-rule-runs")
 
@@ -33,8 +32,9 @@ echo Hold F12 or switch focus to stop immediately.
 set "EXIT_CODE=%ERRORLEVEL%"
 
 if exist "%RECORD_DIR%\000000.jpg" (
-    if exist "%FFMPEG%" (
-        "%FFMPEG%" -hide_banner -loglevel warning -y -framerate 10 -start_number 0 -i "%RECORD_DIR%\%%06d.jpg" -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p "%RECORD_DIR%\gameplay.mp4"
+    where ffmpeg.exe >nul 2>nul
+    if not errorlevel 1 (
+        ffmpeg.exe -hide_banner -loglevel warning -y -framerate 10 -start_number 0 -i "%RECORD_DIR%\%%06d.jpg" -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p "%RECORD_DIR%\gameplay.mp4"
     ) else (
         echo FFmpeg not found; JPEG frames and trace remain available.
     )

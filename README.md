@@ -1,8 +1,42 @@
 # FramePilot
 
-Predict keyboard and mouse actions for an entire gameplay video. This offline
-baseline observes a single frame per decision. It never executes actions or
-treats predictions as the recorded player's input history.
+FramePilot collects practice-range demonstrations, aligns captured frames with
+acknowledged actions, trains visual policies and evaluates them on held-out
+recordings. Model evaluation is part of the repository; local unit tests and
+hardware diagnostics live outside it. Run the following from the checkout.
+
+| Stage | Entry points |
+|---|---|
+| Capture | `static_target\collect_static_target.py` records frames, video and input streams; `src\yolo_rule_teacher.py` is the practice-range demonstration policy. |
+| Convert and label | `static_target\annotate_clean.py` and `link_shot_evidence.py` process **already reviewed** episodes; `export_range_video.py` exports a saved-frame session to MP4. |
+| Train | `open_p2p\prepare_training_windows.py` aligns the selected sessions. `train_p2p_pretrained_bc.py` fine-tunes the official Open-P2P-150M weights. |
+| Evaluate | `open_p2p\evaluate_p2p_pretrained_bc.py` replays saved data without opening a device. `open_p2p\run_visual_range.py --observe` runs live prediction without sending input. |
+
+The Windows workspace keeps `data`, `models`, `tools` and the GPU Python
+environment (`.venv-gamescaling`) beside the checkout. The collector uses the
+client environment; the teacher and training/evaluation use the GPU environment.
+For Open-P2P, provision the [upstream source](https://github.com/elefant-ai/open-p2p)
+at `..\tools\open_p2p\vendor\open-p2p`, its Python dependencies and CUDA-enabled
+PyTorch, and the official checkpoint at
+`..\models\Open-P2P-150M\weights\150M\checkpoint-step=00500000.ckpt`.
+Weights, datasets, third-party SDKs and run outputs are not versioned here.
+
+Example for the single-target BC experiment (PowerShell; use fresh output directories):
+
+```powershell
+$python = '..\.venv-gamescaling\Scripts\python.exe'
+$data = '..\data\collected\static_target'
+$work = '..\others\experiments\open_p2p'
+$train = @(1..8 | ForEach-Object { "single_front_$_" }) + 'single_front_new_1'
+& $python open_p2p\prepare_training_windows.py --data-root $data --dataset "$data\single_front_merged_with_new" --sources $train --output "$work\windows"
+& $python open_p2p\train_p2p_pretrained_bc.py --run "$work\windows" --output "$work\bc_run" --steps 1500 --evaluate-every 250
+& $python open_p2p\evaluate_p2p_pretrained_bc.py --checkpoint "$work\bc_run\p2p_bc.pt" --summary "$work\bc_run\summary.json" --output "$work\bc_run\deployment_replay.json"
+```
+
+This experiment uses `single_front_9` for selection and reserves
+`single_front_10` and `single_front_new_2` for regression. Fire labels describe
+button actions, not confirmed hits. The GameScaling offline baseline below
+predicts actions without executing them.
 
 ## Run
 
@@ -109,7 +143,7 @@ For an authorized local test, use `scripts\play_range.cmd` (an alias for
 in an administrator terminal if the game runs elevated. The live runner retains
 its input-integrity preflight.
 It uses the already-installed partner SDK at
-`..\Data\va-input-sim-for-rd`, the existing board firmware, and data port `COM4`.
+`..\tools\partner\va-input-sim-for-rd`, the existing board firmware, and data port `COM4`.
 Close other serial tools before starting. The local model must already be running.
 The Script2Play launcher waits five seconds, then controls for 30 seconds. Focus
 VALORANT during the countdown. Focus loss does not stop the run; keep the game

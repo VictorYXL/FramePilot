@@ -1,4 +1,5 @@
 import argparse
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime
 import json
@@ -64,7 +65,7 @@ class PersonBox:
         return self.y2 - self.y1
 
 
-def filter_detections(detections, width, height):
+def filter_detections(detections, width, height, *, exclude_crosshair_artifacts=False):
     eligible = []
     for box in detections:
         area = box.width * box.height
@@ -74,6 +75,11 @@ def filter_detections(detections, width, height):
                 or area / (width * height) > .03
                 or box.center[1] / height < .2
                 or box.center[1] / height > .75):
+            continue
+        if (exclude_crosshair_artifacts and box.confidence < .1
+                and box.width <= width * .022 and box.height <= height * .055
+                and box.x1 <= width / 2 <= box.x2
+                and box.y1 <= height / 2 <= box.y2):
             continue
         eligible.append(box)
     return eligible
@@ -133,15 +139,18 @@ class LowConfidenceTargetGate:
         confirmation_frames=LOW_CONFIDENCE_CONFIRMATION_FRAMES,
         match_radius_px=LOW_CONFIDENCE_MATCH_RADIUS_PX,
         missing_frames=2,
+        confirm_across_sources=False,
     ):
         self.confirmation_frames = confirmation_frames
         self.match_radius_px = match_radius_px
         self.missing_frames = missing_frames
+        self.confirm_across_sources = confirm_across_sources
         self.pending_target = None
         self.pending_frames = 0
         self.pending_source = None
         self.active = False
         self.active_source = None
+        self.active_target = None
         self.missing = 0
 
     def reset(self):
@@ -150,6 +159,7 @@ class LowConfidenceTargetGate:
         self.pending_source = None
         self.active = False
         self.active_source = None
+        self.active_target = None
         self.missing = 0
 
     def observe(
@@ -168,7 +178,16 @@ class LowConfidenceTargetGate:
 
         self.missing = 0
         if self.active:
-            if source == self.active_source:
+            same_location = (
+                self.active_target is not None
+                and math.dist(
+                    self.active_target.aim_point_at(aim_point_fraction, aim_point_x_fraction),
+                    target.aim_point_at(aim_point_fraction, aim_point_x_fraction),
+                ) <= self.match_radius_px
+            )
+            if source == self.active_source or (self.confirm_across_sources and same_location):
+                self.active_source = source
+                self.active_target = target
                 return target, "confirmed"
             self.active = False
             self.pending_target = None
@@ -177,7 +196,7 @@ class LowConfidenceTargetGate:
 
         if (
             self.pending_target is not None
-            and source == self.pending_source
+            and (source == self.pending_source or self.confirm_across_sources)
             and math.dist(
                 self.pending_target.aim_point_at(
                     aim_point_fraction, aim_point_x_fraction
@@ -194,6 +213,7 @@ class LowConfidenceTargetGate:
         if self.pending_frames >= self.confirmation_frames:
             self.active = True
             self.active_source = source
+            self.active_target = target
             self.pending_target = None
             self.pending_frames = 0
             self.pending_source = None
@@ -237,17 +257,32 @@ class ContinuousFireGate:
 
 
 class SearchSweep:
-    def __init__(self, step_counts=120, right_steps=8, left_steps=16):
+    def __init__(self, step_counts=120, right_steps=8, left_steps=16, *, repeat=False, retry_interval=2.0):
         self.step_counts = step_counts
         self.deltas = (step_counts,) * right_steps + (-step_counts,) * left_steps
+        if repeat:
+            balance = right_steps - left_steps
+            self.deltas += ((-step_counts if balance > 0 else step_counts),) * abs(balance)
+        self.repeat = repeat
+        self.retry_interval = retry_interval
         self.index = 0
+        self.retry_at = None
 
     def reset(self):
         self.index = 0
+        self.retry_at = None
 
-    def next_delta(self):
+    def next_delta(self, now=None):
         if self.index >= len(self.deltas):
-            return None
+            if not self.repeat:
+                return None
+            if now is None:
+                now = time.monotonic()
+            if self.retry_at is None:
+                self.retry_at = now + self.retry_interval
+            if now < self.retry_at:
+                return 0
+            self.reset()
         delta = self.deltas[self.index]
         self.index += 1
         return delta
@@ -292,6 +327,23 @@ def wait_for_range_start(hwnd, title):
         time.sleep(.015)
 
 
+def prepare_external_policy(model, start_file, ready_file, stop_file, hwnd, title,
+                            confidence, nms_iou):
+    image = Image.new("RGB", (1920, 1080))
+    print("Warming YOLO at 640 and 960 before F8; no input is sent.", flush=True)
+    for size, threshold in ((YOLO_IMAGE_SIZE, confidence),
+                            (FALLBACK_IMAGE_SIZE, FALLBACK_CONFIDENCE_THRESHOLD)):
+        model.predict(image, conf=threshold, imgsz=size, iou=nms_iou, classes=[0], verbose=False)
+    ready_file.write_text("ready\n", encoding="utf-8")
+    while not start_file.exists():
+        if stop_file.exists() or key_state(0x7B) & 0x8000 or find(None, title) != hwnd:
+            print("Policy preparation cancelled.", flush=True)
+            return False
+        time.sleep(.015)
+    _guard(hwnd, title, stop_file)
+    return True
+
+
 def save_overlay(
     image, detections, target, center, path,
     aim_fraction=HEAD_POINT_FRACTION, aim_x_fraction=HEAD_POINT_X_FRACTION,
@@ -318,8 +370,18 @@ def main():
     )
     parser.add_argument("--window", default="VALORANT  ", help="Exact top-level window title")
     parser.add_argument("--weights", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "yolo11n.pt")
+                        default=Path(__file__).resolve().parents[2] / "models" / "YOLO" / "yolo11n.pt")
     parser.add_argument("--record-dir", type=Path)
+    parser.add_argument("--external-stop-file", type=Path,
+                        help="Stop when this file appears")
+    parser.add_argument("--external-start-file", type=Path)
+    parser.add_argument("--external-ready-file", type=Path)
+    parser.add_argument("--log-commands", action="store_true",
+                        help="Record acknowledged Pico commands and their timestamps")
+    parser.add_argument("--filter-crosshair-artifacts", action="store_true",
+                        help="Reject small low-confidence detections around the crosshair")
+    parser.add_argument("--continuous-collection", action="store_true",
+                        help="Pause search to confirm candidates and retry empty sweeps until stopped")
     parser.add_argument("--duration", type=float, help="Required for execution; preview defaults to 10 seconds")
     parser.add_argument("--execute", action="store_true", help="Send bounded 2D Pico movements")
     parser.add_argument("--practice-range", action="store_true",
@@ -334,7 +396,7 @@ def main():
                         help="YOLO NMS IoU threshold (0-1; default: 0.7)")
     parser.add_argument("--port", help="Pico serial port, e.g. COM4")
     parser.add_argument("--pico-sdk", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "Data" / "va-input-sim-for-rd")
+                        default=Path(__file__).resolve().parents[2] / "tools" / "partner" / "va-input-sim-for-rd")
     args = parser.parse_args()
 
     if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
@@ -345,6 +407,12 @@ def main():
         parser.error("--nms-iou-threshold must be in (0, 1]")
     if args.fire_until_lost and not args.execute:
         parser.error("--fire-until-lost requires --execute")
+    if args.continuous_collection and not args.fire_until_lost:
+        parser.error("--continuous-collection requires --fire-until-lost")
+    if (args.external_stop_file or args.external_start_file or args.external_ready_file or args.log_commands) and not args.execute:
+        parser.error("External controls and --log-commands require --execute")
+    if bool(args.external_start_file) != bool(args.external_ready_file) or (args.external_start_file and not args.external_stop_file):
+        parser.error("External start and ready files must be supplied together with a stop file")
     if args.execute:
         if not args.practice_range:
             parser.error("--execute requires --practice-range")
@@ -352,7 +420,7 @@ def main():
             parser.error("--execute requires --port")
         if args.duration is None:
             parser.error("--execute requires --duration")
-        if args.duration > 60:
+        if args.duration > 60 and args.external_stop_file is None:
             parser.error("Live execution is capped at 60 seconds")
     elif args.duration is None:
         args.duration = 10
@@ -398,6 +466,15 @@ def main():
         "low_confidence_rescue_distance_px": LOW_CONFIDENCE_RESCUE_DISTANCE_PX,
         "low_confidence_confirmation_frames": LOW_CONFIDENCE_CONFIRMATION_FRAMES,
         "low_confidence_match_radius_px": LOW_CONFIDENCE_MATCH_RADIUS_PX,
+        "confirm_low_confidence_across_sources": args.continuous_collection,
+        "pause_search_for_confirmation": args.continuous_collection,
+        "filter_crosshair_artifacts": args.filter_crosshair_artifacts,
+        "timestamps": {
+            "frame_received_qpc_ns": "QPC when the policy receives the frame, not its display time",
+            "decision_qpc_ns": "QPC after inference and before action",
+            "command_qpc_ns": "QPC immediately before sending and after serial acknowledgement",
+            "timestamp_monotonic_ns": "legacy Python monotonic clock; not necessarily QPC",
+        },
         "fallback_policy": (
             "when the nearest 640 candidate is missing or over 80px away, "
             "retry 640 at lower confidence; use 960 only if that candidate "
@@ -424,8 +501,9 @@ def main():
             "across two frames; reobserve after movement and fire within aim tolerance"
         ),
         "retry_interval_seconds": .5,
-        "search_sweep_counts": [120] * 8 + [-120] * 16,
-        "stop_after_empty_sweep": True,
+        "search_sweep_counts": [120] * 8 + [-120] * 16 + ([120] * 8 if args.continuous_collection else []),
+        "stop_after_empty_sweep": not args.continuous_collection,
+        "empty_sweep_retry_seconds": 2.0 if args.continuous_collection else None,
         "execution_enabled": args.execute,
         "duration_seconds": args.duration,
     }
@@ -434,11 +512,19 @@ def main():
     from ultralytics import YOLO
 
     model = YOLO(str(args.weights))
-    with trace_path.open("x", encoding="utf-8") as trace, window_frames(hwnd) as grab:
+    if args.external_start_file and not prepare_external_policy(
+        model, args.external_start_file, args.external_ready_file, args.external_stop_file,
+        hwnd, args.window, args.confidence_threshold, args.nms_iou_threshold,
+    ):
+        return
+    commands = (record_dir / "command_events.jsonl").open("x", encoding="utf-8") if args.log_commands else nullcontext(None)
+    with trace_path.open("x", encoding="utf-8") as trace, window_frames(hwnd) as grab, commands as command_trace:
         pico = PicoExecutor.open(args.port, args.pico_sdk) if args.execute else None
         try:
-            if args.execute:
+            if args.execute and args.external_stop_file is None:
                 wait_for_range_start(hwnd, args.window)
+            if args.execute:
+                _guard(hwnd, args.window, args.external_stop_file)
             image = grab_nonempty_frame(grab)
             if args.execute and not horizontal_calibration_matches(image.size):
                 raise RuntimeError(
@@ -450,8 +536,10 @@ def main():
             fire_gate = (
                 ContinuousFireGate() if args.fire_until_lost else None
             )
-            low_confidence_gate = LowConfidenceTargetGate()
-            search_sweep = SearchSweep()
+            low_confidence_gate = LowConfidenceTargetGate(
+                confirm_across_sources=args.continuous_collection
+            )
+            search_sweep = SearchSweep(repeat=args.continuous_collection)
             step = 0
             fire_msg = (
                 "; choose the nearest target every frame and fire when aligned"
@@ -464,11 +552,13 @@ def main():
                     key_state(0x7B) & 0x8000
                     or find(None, args.window) != hwnd
                     or foreground() != hwnd
+                    or (args.external_stop_file is not None and args.external_stop_file.exists())
                 ):
                     print("Stopped: F12 held, target changed, or game lost focus.", flush=True)
                     break
 
                 image = grab_nonempty_frame(grab)
+                frame_received_qpc_ns = time.perf_counter_ns()
                 width, height = image.size
                 center = (width / 2, height / 2)
                 inference_start = time.perf_counter()
@@ -484,7 +574,9 @@ def main():
                     PersonBox(*map(float, box.xyxy[0].tolist()), float(box.conf[0]))
                     for box in result.boxes
                 ]
-                primary_eligible = filter_detections(detections, width, height)
+                primary_eligible = filter_detections(
+                    detections, width, height, exclude_crosshair_artifacts=args.filter_crosshair_artifacts
+                )
                 primary_target = nearest_target(
                     primary_eligible, center, aim_fraction, aim_x_fraction
                 )
@@ -517,7 +609,8 @@ def main():
                         for box in rescue_result.boxes
                     ]
                     rescue_640_eligible = filter_detections(
-                        rescue_640_detections, width, height
+                        rescue_640_detections, width, height,
+                        exclude_crosshair_artifacts=args.filter_crosshair_artifacts,
                     )
                     rescue_640_inference_ms = (
                         time.perf_counter() - rescue_start
@@ -557,7 +650,8 @@ def main():
                         for box in fallback_result.boxes
                     ]
                     fallback_eligible = filter_detections(
-                        fallback_detections, width, height
+                        fallback_detections, width, height,
+                        exclude_crosshair_artifacts=args.filter_crosshair_artifacts,
                     )
                     fallback_inference_ms = (
                         time.perf_counter() - fallback_start
@@ -592,17 +686,21 @@ def main():
                     aim_x = aim_y = error_x = error_y = None
                     dx = dy = 0
                 fire_state = None
+                confirming_candidate = args.continuous_collection and low_confidence_status == "confirming"
                 if fire_gate is not None:
-                    fire_state = fire_gate.observe(
-                        target is not None, time.monotonic()
-                    )
+                    fire_state = ("confirming" if confirming_candidate else
+                                  fire_gate.observe(target is not None, time.monotonic()))
                 searching = False
                 search_exhausted = False
+                search_waiting = False
                 if (args.execute and fire_gate is not None and target is None
+                        and not confirming_candidate
                         and fire_gate.missing >= fire_gate.missing_frames):
                     search_dx = search_sweep.next_delta()
                     if search_dx is None:
                         search_exhausted = True
+                    elif search_dx == 0:
+                        search_waiting = True
                     else:
                         dx = search_dx
                         searching = True
@@ -624,6 +722,8 @@ def main():
                 record = {
                     "step": step,
                     "timestamp_monotonic_ns": time.monotonic_ns(),
+                    "frame_received_qpc_ns": frame_received_qpc_ns,
+                    "decision_qpc_ns": time.perf_counter_ns(),
                     "frame": frame_path.name,
                     "overlay": overlay_path.name,
                     "image_size": [width, height],
@@ -662,6 +762,7 @@ def main():
                     "shots_fired": fire_gate.shots_fired if fire_gate else 0,
                     "target_loss_events": fire_gate.target_loss_events if fire_gate else 0,
                     "searching": searching,
+                    "search_waiting": search_waiting,
                     "search_sweep_step": search_sweep.index if searching else None,
                 }
                 actions = []
@@ -674,7 +775,12 @@ def main():
                         ActionStep(50_000),
                     ))
                 if args.execute and actions:
-                    pico.execute(tuple(actions), lambda: _guard(hwnd, args.window))
+                    def log_command(event):
+                        command_trace.write(json.dumps(event) + "\n")
+                        command_trace.flush()
+
+                    pico.execute(tuple(actions), lambda: _guard(hwnd, args.window, args.external_stop_file),
+                                 on_action=log_command if command_trace is not None else None)
                     record["input_sent"] = True
 
                 stop_after_record = False
@@ -704,7 +810,7 @@ def main():
                 remaining = .1 - (time.monotonic() - started)
                 while remaining > 0:
                     if args.execute:
-                        _guard(hwnd, args.window)
+                        _guard(hwnd, args.window, args.external_stop_file)
                     time.sleep(min(.01, remaining))
                     remaining = .1 - (time.monotonic() - started)
         finally:
@@ -715,8 +821,9 @@ def main():
                     pico.serial.close()
 
 
-def _guard(hwnd, title):
-    if key_state(0x7B) & 0x8000 or find(None, title) != hwnd or foreground() != hwnd:
+def _guard(hwnd, title, stop_file=None):
+    if (key_state(0x7B) & 0x8000 or find(None, title) != hwnd or foreground() != hwnd
+            or (stop_file is not None and stop_file.exists())):
         raise RuntimeError("Stopped: F12 held, target changed, or game lost focus.")
 
 

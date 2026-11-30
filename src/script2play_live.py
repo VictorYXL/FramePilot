@@ -66,7 +66,7 @@ def main():
     parser.add_argument("--start-delay", type=float, default=5)
     parser.add_argument("--duration", type=float, default=30)
     parser.add_argument("--pico-sdk", type=Path,
-                        default=Path(__file__).resolve().parents[2] / "Data" / "va-input-sim-for-rd")
+                        default=Path(__file__).resolve().parents[2] / "tools" / "partner" / "va-input-sim-for-rd")
     parser.add_argument("--checkpoint", type=Path,
                         default=Path(__file__).resolve().parents[2] / "models" / "Script2Play-4B")
     parser.add_argument("--out", type=Path)
