@@ -25,7 +25,7 @@ Example for the single-target BC experiment (PowerShell; use fresh output direct
 
 ```powershell
 $python = '..\.venv-gamescaling\Scripts\python.exe'
-$data = '..\data\collected\static_target'
+$data = '..\data\20261128_static_target'
 $work = '..\others\experiments\open_p2p'
 $train = @(1..8 | ForEach-Object { "single_front_$_" }) + 'single_front_new_1'
 & $python open_p2p\prepare_training_windows.py --data-root $data --dataset "$data\single_front_merged_with_new" --sources $train --output "$work\windows"
@@ -37,6 +37,32 @@ This experiment uses `single_front_9` for selection and reserves
 `single_front_10` and `single_front_new_2` for regression. Fire labels describe
 button actions, not confirmed hits. The GameScaling offline baseline below
 predicts actions without executing them.
+
+### Offline full-match BC baseline
+
+From the checkout on Windows, use the capture environment (PyAV) for conversion
+and the GPU environment for training. Both commands require fresh output directories.
+
+```powershell
+$data = '..\data\20261201_match_bc_v0'
+& .\.venv\Scripts\python.exe open_p2p\prepare_match_bc.py --development '..\data\20261128_valorant_match2' --external '..\data\20261101_valorant_sample\视频包' --output $data
+& ..\.venv-gamescaling\Scripts\python.exe open_p2p\train_match_bc.py --data $data --output '..\others\experiments\open_p2p\training-runs\match_bc_reproduction' --balance
+```
+
+Each decision uses the latest available frame on a 250 ms grid; eight observations
+form a causal sequence. Windows never cross a round or a recording break.
+Labels are held state at interval end (masked when unknown), press/release
+occurrence, raw mouse displacement and wheel totals over the following interval.
+These aggregates do not preserve the order of multiple taps inside one interval.
+The head reads frozen official Open-P2P context features and normalized cursor
+coordinates plus an availability flag. No teacher actions, OCR, text summaries
+or future frames are inputs. The head checkpoint requires the official backbone;
+it is not compatible with the mouse-only practice-range executor.
+
+Rounds 5, 11, 17 and 23 of the development match select the checkpoint; the
+second session is evaluated separately. For the balanced head, thresholds are
+computed only from training scores and action prevalence. The previous-action
+reference uses the human action from the preceding interval, not model feedback.
 
 ## Run
 

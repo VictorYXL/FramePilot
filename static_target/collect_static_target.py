@@ -22,7 +22,7 @@ if sys.platform != "win32":
     raise SystemExit("This collector requires Windows.")
 
 
-OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "data" / "collected" / "static_target"
+OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "data" / datetime.now().strftime("%Y%m%d_static_target")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 POLICY_PYTHON = PROJECT_ROOT / ".venv-gamescaling" / "Scripts" / "python.exe"
 POLICY_SCRIPT = Path(__file__).resolve().parents[1] / "src" / "yolo_rule_teacher.py"
@@ -1341,7 +1341,7 @@ def main():
     )
     parser.add_argument(
         "--output", type=output_directory_name, metavar="NAME",
-        help="new directory name under data\\collected\\static_target (default: generated session name)",
+        help="new directory name under data\\YYYYMMDD_static_target (default: generated session name)",
     )
     args = parser.parse_args()
     if not math.isfinite(args.duration) or args.duration <= 0:

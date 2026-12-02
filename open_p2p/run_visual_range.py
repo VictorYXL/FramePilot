@@ -128,7 +128,7 @@ def run_session(args, path, family, size, preprocess, predict, interval):
                 stop.wait(.01)
             active.set()
             guard()
-            logs = args.output_dir.resolve() if args.output_dir is not None else ROOT / "data" / "collected" / "static_target" / "visual_range"
+            logs = args.output_dir.resolve() if args.output_dir is not None else ROOT / "data" / datetime.now().strftime("%Y%m%d_model_evaluation")
             logs.mkdir(parents=True, exist_ok=True)
             log = logs / (datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".jsonl")
             print(f"{'OBSERVE' if args.observe else 'PICO'}: {path}\nLog: {log}", flush=True)
@@ -176,7 +176,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, type=Path, help="Local GameScaling, Script2Play, or Open-P2P-150M directory, official P2P .ckpt, visual run/best_visual.pt, offset_probe.pt, spatial_student.pt, temporal_action.pt, or p2p_bc.pt")
     parser.add_argument("--port", default="COM4", help="Practice range Pico serial port (default COM4)")
-    parser.add_argument("--output-dir", "--output", type=Path, help="Directory for timestamped JSONL logs (default: data\\collected\\static_target\\visual_range under the project root)")
+    parser.add_argument("--output-dir", "--output", type=Path, help="Directory for timestamped JSONL logs (default: data with a dated model_evaluation batch under the project root)")
     parser.add_argument("--observe", action="store_true", help="Log predictions only; never open Pico")
     parser.add_argument("--save-frames", action="store_true", help="Save full client frames including history warmup as lossless PNG beside the log")
     run(parser.parse_args())

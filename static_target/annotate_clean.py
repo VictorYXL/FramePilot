@@ -154,11 +154,11 @@ def annotate_group(root, output, group, base=None):
 def main():
     parser = argparse.ArgumentParser()
     data = Path(__file__).resolve().parents[2] / "data"
-    parser.add_argument("--data-root", type=Path, default=data / "collected" / "static_target")
+    parser.add_argument("--data-root", type=Path, default=data / "20261128_static_target")
     parser.add_argument("--output", type=Path, help="New output directory; must not already exist")
     args = parser.parse_args()
     root = args.data_root.resolve(strict=True)
-    output = args.output.resolve() if args.output else data / "annotations" / "static_target" / ("weak_annotations_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    output = args.output.resolve() if args.output else root / "annotations" / ("weak_annotations_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
     output.mkdir(parents=True, exist_ok=False)
     result = {group: annotate_group(root, output, group) for group in GROUPS}
     manifest = {"format": "static-target-weak-annotations/1.0", "data_root": str(root), "groups": result,

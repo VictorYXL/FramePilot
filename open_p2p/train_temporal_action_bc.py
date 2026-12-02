@@ -17,7 +17,7 @@ import trace_bc_data
 from temporal_action_bc import ActionNetwork, FORMAT, HISTORY, KEYS, decode, encode_action, image_tensor, loss
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT.parents[1] / "data" / "collected" / "static_target"
+DATA = ROOT.parents[1] / "data" / "20261128_static_target"
 
 
 def segments(windows):

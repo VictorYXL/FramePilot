@@ -19,7 +19,7 @@ ASSETS = WORKSPACE / "tools" / "open_p2p"
 SOURCE = ASSETS / "vendor" / "open-p2p"
 CHECKPOINT = WORKSPACE / "models" / "Open-P2P-150M" / "weights" / "150M" / "checkpoint-step=00500000.ckpt"
 CHECKPOINT_SHA256 = "2a3b43121144ca2d9c2b8aa605e313184c98ac5ef6d2c3b530c2d353d886c5bc"
-DATA = WORKSPACE / "data" / "collected" / "static_target"
+DATA = WORKSPACE / "data" / "20261128_static_target"
 EPISODES = [
     DATA / "single_front_clean" / "episodes" / "single_front_1_episode_001",
     DATA / "five_front_clean" / "episodes" / "five_front_1_episode_001",
