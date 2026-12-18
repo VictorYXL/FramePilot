@@ -6,7 +6,11 @@
 |---|---|
 | 离线评测购买动作 | `python repo/open_p2p/evaluate_goal.py` |
 | 训练并导出购买模型 | `PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python python repo/open_p2p/chunk_more.py`（Linux） |
-| 自检部署权重 | `python tools/va/run.py --smoke` |
+| 准备多商品示范 | `python repo/open_p2p/prepare_basket.py` |
+| 训练 v1.2 并导出 | `python repo/open_p2p/train_basket.py` |
+| 离线评测 v1.2 | `python repo/open_p2p/evaluate_basket.py` |
+
+v1.2 使用冻结的 v1.1 权重和 20 局示范。数据划分依赖两批 rows.json 和 pilot20/resume20_audit.json。训练会覆盖 models/va_v1.2/policy.pt，发布时同步更新 Windows 观测台的 SHA256。离线区域仅用于评测，结果分别统计录像原始目标和重组指令。
 
 离线评测默认读取 `models/va_v1.1/` 和 `others/temp/va_v1/` 的留出录像样本，无需游戏窗口。输出每段事件、顺序正确数和顺序正确样本的取整坐标误差。仅用于回放评估，不代表实机成功率。
 
@@ -74,3 +78,18 @@ Rounds 5, 11, 17 and 23 of the development match select the checkpoint; the
 second session is evaluated separately. For the balanced head, thresholds are
 computed only from training scores and action prevalence. The previous-action
 reference uses the human action from the preceding interval, not model feedback.
+
+## v1.3 闭环短炮实验
+
+从项目根目录在 Linux 依次运行以下命令。
+
+```bash
+python repo/open_p2p/prepare_loop.py
+python repo/open_p2p/train_loop.py
+python repo/open_p2p/evaluate_loop.py
+python repo/open_p2p/replay_loop.py
+```
+
+准备阶段依赖 v1.2 的 samples.json、原来的按局划分和原始视频。训练使用 v1.1 TorchScript 中的 OpenP2P 主干和 20261218_202818_208223 首次 Windows 自购短炮录像。训练会覆盖 models/va_v1.3/policy.pt，重新导出后需同步更新 tools/test_va/observer.py 校验值。结果位于 others/temp/va_v1.3/。evaluate_loop 对比滚动历史和重复当前帧的首步分类，replay_loop 通过模拟动作推进到下一个录像快照，无法验证真实鼠标移动和游戏成交。
+
+通用调度见 repo/agent/runtime.py。单件购买动作约束和模型接口见 repo/agent/loop_policy.py，Pico 和截图接入见 tools/test_va/loop_session.py。各版启动方法见模型目录 README.txt。
