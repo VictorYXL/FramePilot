@@ -1,68 +1,9 @@
 # FramePilot
 
-FramePilot collects practice-range demonstrations, aligns captured frames with
-acknowledged actions, trains visual policies and evaluates them on held-out
-recordings. Model evaluation is part of the repository; local unit tests and
-hardware diagnostics live outside it. Run the following from the checkout.
-
-| Stage | Entry points |
-|---|---|
-| Capture | `static_target\collect_static_target.py` records frames, video and input streams; `src\yolo_rule_teacher.py` is the practice-range demonstration policy. |
-| Convert and label | `static_target\annotate_clean.py` and `link_shot_evidence.py` process **already reviewed** episodes; `export_range_video.py` exports a saved-frame session to MP4. |
-| Train | `open_p2p\prepare_training_windows.py` aligns the selected sessions. `train_p2p_pretrained_bc.py` fine-tunes the official Open-P2P-150M weights. |
-| Evaluate | `open_p2p\evaluate_p2p_pretrained_bc.py` replays saved data without opening a device. `open_p2p\run_visual_range.py --observe` runs live prediction without sending input. |
-
-The Windows workspace keeps `data`, `models`, `tools` and the GPU Python
-environment (`.venv-gamescaling`) beside the checkout. The collector uses the
-client environment; the teacher and training/evaluation use the GPU environment.
-For Open-P2P, provision the [upstream source](https://github.com/elefant-ai/open-p2p)
-at `..\tools\open_p2p\vendor\open-p2p`, its Python dependencies and CUDA-enabled
-PyTorch, and the official checkpoint at
-`..\models\Open-P2P-150M\weights\150M\checkpoint-step=00500000.ckpt`.
-Weights, datasets, third-party SDKs and run outputs are not versioned here.
-
-Example for the single-target BC experiment (PowerShell; use fresh output directories):
-
-```powershell
-$python = '..\.venv-gamescaling\Scripts\python.exe'
-$data = '..\data\20261128_static_target'
-$work = '..\others\experiments\open_p2p'
-$train = @(1..8 | ForEach-Object { "single_front_$_" }) + 'single_front_new_1'
-& $python open_p2p\prepare_training_windows.py --data-root $data --dataset "$data\single_front_merged_with_new" --sources $train --output "$work\windows"
-& $python open_p2p\train_p2p_pretrained_bc.py --run "$work\windows" --output "$work\bc_run" --steps 1500 --evaluate-every 250
-& $python open_p2p\evaluate_p2p_pretrained_bc.py --checkpoint "$work\bc_run\p2p_bc.pt" --summary "$work\bc_run\summary.json" --output "$work\bc_run\deployment_replay.json"
-```
-
-This experiment uses `single_front_9` for selection and reserves
-`single_front_10` and `single_front_new_2` for regression. Fire labels describe
-button actions, not confirmed hits. The GameScaling offline baseline below
-predicts actions without executing them.
-
-### Offline full-match BC baseline
-
-From the checkout on Windows, use the capture environment (PyAV) for conversion
-and the GPU environment for training. Both commands require fresh output directories.
-
-```powershell
-$data = '..\data\20261201_match_bc_v0'
-& .\.venv\Scripts\python.exe open_p2p\prepare_match_bc.py --development '..\data\20261128_valorant_match2' --external '..\data\20261101_valorant_sample\视频包' --output $data
-& ..\.venv-gamescaling\Scripts\python.exe open_p2p\train_match_bc.py --data $data --output '..\others\experiments\open_p2p\training-runs\match_bc_reproduction' --balance
-```
-
-Each decision uses the latest available frame on a 250 ms grid; eight observations
-form a causal sequence. Windows never cross a round or a recording break.
-Labels are held state at interval end (masked when unknown), press/release
-occurrence, raw mouse displacement and wheel totals over the following interval.
-These aggregates do not preserve the order of multiple taps inside one interval.
-The head reads frozen official Open-P2P context features and normalized cursor
-coordinates plus an availability flag. No teacher actions, OCR, text summaries
-or future frames are inputs. The head checkpoint requires the official backbone;
-it is not compatible with the mouse-only practice-range executor.
-
-Rounds 5, 11, 17 and 23 of the development match select the checkpoint; the
-second session is evaluated separately. For the balanced head, thresholds are
-computed only from training scores and action prevalence. The previous-action
-reference uses the human action from the preceding interval, not model feedback.
+FramePilot contains the core training, evaluation, capture and policy code.
+See [OpenP2P training and evaluation](open_p2p/README.md) for model workflows.
+The workspace keeps model weights, reusable tools and temporary experiments
+outside this checkout. Run the client commands below from the checkout.
 
 ## Run
 

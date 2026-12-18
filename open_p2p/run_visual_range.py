@@ -43,7 +43,6 @@ def frame_archive(directory):
 
 def load_policy(path):
     print("Loading PyTorch and visual policy runtime...", flush=True)
-    sys.path.append(str(ROOT / "tools" / "open_p2p"))
     import rollout_trace_bc as rt
 
     if path.is_dir():

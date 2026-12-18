@@ -16,7 +16,7 @@ import torch
 import torch.nn.functional as F
 
 import bc_data
-import offline_test as runtime
+import p2p_runtime as runtime
 from elefant.data.action_mapping import StructuredAction
 
 

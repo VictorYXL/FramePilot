@@ -14,7 +14,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parent
 WORKSPACE = ROOT.parents[1]
-EXPERIMENTS = WORKSPACE / "others" / "experiments" / "open_p2p"
+EXPERIMENTS = WORKSPACE / "others" / "temp" / "experiments" / "open_p2p"
 ASSETS = WORKSPACE / "tools" / "open_p2p"
 SOURCE = ASSETS / "vendor" / "open-p2p"
 CHECKPOINT = WORKSPACE / "models" / "Open-P2P-150M" / "weights" / "150M" / "checkpoint-step=00500000.ckpt"

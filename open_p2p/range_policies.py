@@ -31,7 +31,7 @@ def model_family(path, root):
 
 
 def base_policy():
-    import offline_test as base
+    import p2p_runtime as base
 
     state = base.prepare_model()
     state.reset()
@@ -120,8 +120,6 @@ def open_policy(path, root, visual_loader):
         policy = P2PPolicy(path)
         yield family, SIZE, policy.preprocess, policy.predict, policy.interval
     elif family == "offset-aim-only":
-        import sys
-        sys.path.append(str(root / "tools" / "open_p2p"))
         from range_offset_aim import OffsetAim
         yield family, 8, lambda im: im, OffsetAim(path, root).predict, .1
     elif family == "p2p-base":
