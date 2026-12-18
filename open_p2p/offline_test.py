@@ -25,7 +25,11 @@ EPISODES = [
     DATA / "five_front_clean" / "episodes" / "five_front_1_episode_001",
 ]
 
-sys.path[:0] = [str(ASSETS / "runtime" / "python-deps-pinned"), str(ASSETS / "runtime" / "python-deps"), str(SOURCE)]
+deps = [str(ASSETS / "runtime" / "python-deps-pinned"), str(ASSETS / "runtime" / "python-deps"), str(SOURCE)]
+if sys.platform == "win32":
+    sys.path[:0] = deps
+else:
+    sys.path.extend(deps)
 torch.hub.set_dir(str(ASSETS / "runtime" / "torch-cache" / "hub"))
 
 # The official training-data loader requires Rust; offline inference does not use it.
