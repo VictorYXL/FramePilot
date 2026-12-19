@@ -1,4 +1,4 @@
-"""VA v1.2 single-goal rolling action chunks. No device access or release writes."""
+"""VA v0.2 single-goal rolling action chunks. No device access or release writes."""
 
 from pathlib import Path
 import json, copy, torch, numpy as np

@@ -9,7 +9,7 @@ import numpy as np
 from prepare_loop import OUT
 from train_basket import BASE, GOALS
 
-DEST = Path("models/va_v1.3")
+DEST = OUT / "candidate"
 ACTIONS = ["open", "aim", "click", "close", "done", "wait"]
 STEPS = 10
 
@@ -85,7 +85,7 @@ def load_data():
     # Additional demonstration: the actual first Shorty visit on Windows.
     # The first open frame is 5. 16-17: highlighted, 19: owned, 20: shop closed.
     cap = cv2.VideoCapture(
-        "others/experiments/va/va_v1.1/20261218_202818_208223/screen.mp4"
+        "others/experiments/va/va_v0.1/20261218_202818_208223/screen.mp4"
     )
     demo = []
     for _ in range(24):

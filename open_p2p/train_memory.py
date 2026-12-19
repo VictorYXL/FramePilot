@@ -16,14 +16,14 @@ def features(base, rows, rng):
     Y = []
     splits = []
     clips = []
-    # v1.1 Windows calibration clip, already used to fit the frozen base.
+    # v0.1 Windows calibration clip, already used to fit the frozen base.
     for r in rows + [dict(items=["短炮"], fold="train", name="windows")]:
         if r["fold"] == "test" or r["items"] != ["短炮"]:
             continue
         windows = r["name"] == "windows"
         if windows:
             cap = cv2.VideoCapture(
-                "others/experiments/va/va_v1.1/20261218_202818_208223/screen.mp4"
+                "others/experiments/va/va_v0.1/20261218_202818_208223/screen.mp4"
             )
             try:
                 rgb = np.stack(

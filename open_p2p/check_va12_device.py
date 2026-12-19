@@ -11,11 +11,11 @@ sys.modules["windows_capture"] = Mock()
 with patch.object(ctypes, "WinDLL", create=True, return_value=Mock()):
     import observer as o
 
-    assert "va_v1.2" in o.AVAILABLE
-    for n in ["va_e1", "va_v1.1", "va_v1.2"]:
+    assert "va_v0.2" in o.AVAILABLE
+    for n in ["va_e1", "va_v0.1", "va_v0.2"]:
         o.select_model(n)
         assert o.CATALOG["basket_limit"] == (3 if n == "va_e1" else 1)
-        assert o.state["loop"] == (n == "va_v1.2")
+        assert o.state["loop"] == (n == "va_v0.2")
         if o.PACKAGE.expected:
             assert (
                 hashlib.file_digest(
@@ -97,7 +97,7 @@ for task, views in win_frames("20261219_150613_397653"):
             pico_io=SimpleNamespace(PicoExecutor=SimpleNamespace(open=lambda *a: pico)),
         ),
     ):
-        f = Path(tmp) / "va_v1.2"
+        f = Path(tmp) / "va_v0.2"
         res = rt.session(
             f,
             dict(execute=True, loop=True, record=False),

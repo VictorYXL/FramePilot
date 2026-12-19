@@ -1,7 +1,7 @@
 import goal_more as a
 from goal_more import torch, nn, np, json, m, encoder, forward, Path
 
-d = Path("models/va_v1.1")
+d = Path("models/va_v0.1")
 m.load_state_dict(
     torch.load(a.out / "best.pt", weights_only=True)["delta"], strict=False
 )

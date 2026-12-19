@@ -1,4 +1,4 @@
-"""Transfer the frozen v1.1 VA to ordered shop visits. Run from project root."""
+"""Transfer the frozen v0.1 VA to ordered shop visits. Run from project root."""
 
 import json
 from pathlib import Path
@@ -7,13 +7,13 @@ from torch import nn
 import numpy as np
 from prepare_basket import OUT, read
 
-BASE = Path("models/va_v1.1")
+BASE = Path("models/va_v0.1")
 DEST = Path("models/va_e1")
 GOALS = read(BASE / "goals.json")
 
 
 def split():
-    # Preserve v1.1 held-out sessions. Also reserve all four new matches.
+    # Preserve v0.1 held-out sessions. Also reserve all four new matches.
     first = read(Path("others/temp/va_v1/rows.json"))
     test = {r["sid"] for r in first[32:39]}
     test.update(

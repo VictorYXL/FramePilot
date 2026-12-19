@@ -10,7 +10,7 @@ from va_protocol import pack_feedback
 
 D = Path("others/temp/va12_context")
 D.mkdir(exist_ok=True)
-WIN = Path("others/experiments/va/va_v1.2")
+WIN = Path("others/experiments/va/va_v0.2")
 
 
 def win_frames(session):

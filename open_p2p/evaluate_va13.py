@@ -83,7 +83,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("model", type=Path, nargs="?", default=Path("models/va_v1.3"))
+    parser.add_argument("model", type=Path, nargs="?", default=OUT.parent / "async" / "va_v1.3")
     parser.add_argument("--dev", action="store_true")
     parser.add_argument("--step-ms", type=int, choices=[40, 50, 60, 80], default=40)
     parser.add_argument("--output", type=Path)

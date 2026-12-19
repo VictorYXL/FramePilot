@@ -4,7 +4,7 @@ import cv2
 
 
 def episodes():
-    for d in sorted(Path("others/experiments/va/va_v1.1").iterdir()):
+    for d in sorted(Path("others/experiments/va/va_v0.1").iterdir()):
         meta = json.loads((d / "result.json").read_text())
         cap = cv2.VideoCapture(str(d / "screen.mp4"))
         for job in meta["tasks"]:

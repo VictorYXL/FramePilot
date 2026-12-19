@@ -54,7 +54,7 @@ def evaluate(model_dir, samples, offset):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--model", dest="model_dir", type=Path, default=ROOT / "models/va_v1.1"
+        "--model", dest="model_dir", type=Path, default=ROOT / "models/va_v0.1"
     )
     parser.add_argument("--samples", type=Path, default=ROOT / "others/temp/va_v1")
     parser.add_argument("--offset", type=int, default=25000)
