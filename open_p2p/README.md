@@ -7,10 +7,10 @@
 | 离线评测购买动作 | `python repo/open_p2p/evaluate_goal.py` |
 | 训练并导出购买模型 | `PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python python repo/open_p2p/chunk_more.py`（Linux） |
 | 准备多商品示范 | `python repo/open_p2p/prepare_basket.py` |
-| 训练 v1.2 并导出 | `python repo/open_p2p/train_basket.py` |
-| 离线评测 v1.2 | `python repo/open_p2p/evaluate_basket.py` |
+| 训练 e1 并导出 | `python repo/open_p2p/train_basket.py` |
+| 离线评测 e1 | `python repo/open_p2p/evaluate_basket.py` |
 
-v1.2 使用冻结的 v1.1 权重和 20 局示范。数据划分依赖两批 rows.json 和 pilot20/resume20_audit.json。训练会覆盖 models/va_v1.2/policy.pt，发布时同步更新 Windows 观测台的 SHA256。离线区域仅用于评测，结果分别统计录像原始目标和重组指令。
+e1 使用冻结的 v1.1 权重和 20 局示范。数据划分依赖两批 rows.json 和 pilot20/resume20_audit.json。训练会覆盖 models/va_e1/policy.pt，发布时同步更新 Windows 观测台的 SHA256。离线区域仅用于评测，结果分别统计录像原始目标和重组指令。
 
 离线评测默认读取 `models/va_v1.1/` 和 `others/temp/va_v1/` 的留出录像样本，无需游戏窗口。输出每段事件、顺序正确数和顺序正确样本的取整坐标误差。仅用于回放评估，不代表实机成功率。
 
@@ -79,17 +79,25 @@ second session is evaluated separately. For the balanced head, thresholds are
 computed only from training scores and action prevalence. The previous-action
 reference uses the human action from the preceding interval, not model feedback.
 
-## v1.3 闭环短炮实验
+## 已撤下的旧 v1.3 基于 e1 的闭环实验
 
-从项目根目录在 Linux 依次运行以下命令。
+在项目根目录运行。保留 e1 TorchScript 网络，微调已有的 base.head。训练需要 e1 窗口索引、原始录像及两次 Windows 记录 20261218_230256_154642 和 20261218_231300_753765。图像打包和动作标签协议共用 tools/test_va/va_protocol.py。
 
 ```bash
-python repo/open_p2p/prepare_loop.py
-python repo/open_p2p/train_loop.py
-python repo/open_p2p/evaluate_loop.py
-python repo/open_p2p/replay_loop.py
+python repo/open_p2p/prepare_va13.py
+python repo/open_p2p/prepare_va13_extra.py
+python repo/open_p2p/train_va13.py
 ```
 
-准备阶段依赖 v1.2 的 samples.json、原来的按局划分和原始视频。训练使用 v1.1 TorchScript 中的 OpenP2P 主干和 20261218_202818_208223 首次 Windows 自购短炮录像。训练会覆盖 models/va_v1.3/policy.pt，重新导出后需同步更新 tools/test_va/observer.py 校验值。结果位于 others/temp/va_v1.3/。evaluate_loop 对比滚动历史和重复当前帧的首步分类，replay_loop 通过模拟动作推进到下一个录像快照，无法验证真实鼠标移动和游戏成交。
+另需补标结果、20261219_123627_195766 录像及 others/temp/va13_retrain/async/calibration/policy.pt 中间检查点。缓存为同级 async/sequence.pt。候选保存在 others/temp/va13_retrain/async/policy.pt。默认重新提取特征。仅在输入数据、协议和基线完全一致时可用 --reuse-cache。训练不会覆盖已发布模型。发布时将候选复制到 models/va_v1.3/policy.pt，沿用 e1 的 goals.json，更新 tools/test_va/observer.py 与模型说明里的 SHA256。
 
-通用调度见 repo/agent/runtime.py。单件购买动作约束和模型接口见 repo/agent/loop_policy.py，Pico 和截图接入见 tools/test_va/loop_session.py。各版启动方法见模型目录 README.txt。
+用 python repo/open_p2p/evaluate_va13.py 评测已发布模型。模拟只使用留出录像的离散画面，实际成交需要 Windows 验收。旧版 GRU 与这套输入及输出协议不兼容。
+
+连续轨迹实验按 40、50、60、80 ms 采样，额外补标的前三段双件只用于本轮开发。它们参与过早期模型实验，不能作为独立测试集。当前训练脚本用于新候选，旧发布训练快照保存在 others/temp/va13_retrain/async/published_train.py。运行以下命令评估时，候选目录须同时包含 policy.pt 和 goals.json，目录名为 va_v1.3。
+
+```bash
+python repo/open_p2p/evaluate_va13.py others/temp/va13_retrain/async/va_v1.3 --dev
+python repo/open_p2p/evaluate_va13.py others/temp/va13_retrain/async/va_v1.3 --step-ms 40
+```
+
+回放中移动推进录像，等待保持画面，达到动作上限即超时。模拟没有真实鼠标反馈。改变步长只改变移动时采样间隔。使用 --output 指定报告保存位置，避免覆盖同一折同一步长的记录。

@@ -3,15 +3,13 @@
 import threading
 from collections import deque
 from dataclasses import dataclass
-from time import monotonic
+from time import monotonic, sleep
 
 
 @dataclass(frozen=True)
 class Timing:
-    capture: float = 1 / 60
     history: tuple = (0.180, 0.120, 0.060, 0.0)
-    inference: float = 0.050
-    tick: float = 0.020
+    slot: float = 0.020  # Model time axis only; never a scheduling period.
     timeout: float = 6.0
     stall: float = 0.8
 
@@ -21,9 +19,10 @@ def run(capture, infer, act, guard, cancel, log, timing=Timing()):
     start = monotonic()
     stop = threading.Event()
     cond = threading.Condition()
-    frames = deque(maxlen=64)
+    frames = deque()
     errors = []
     latest = None
+    ready = threading.Event()
     plans = log.setdefault("plans", [])
     log["ticks"] = []
 
@@ -33,6 +32,7 @@ def run(capture, infer, act, guard, cancel, log, timing=Timing()):
         except Exception as exc:
             with cond:
                 errors.append(exc)
+                ready.set()
                 stop.set()
                 cond.notify_all()
 
@@ -44,8 +44,10 @@ def run(capture, infer, act, guard, cancel, log, timing=Timing()):
             guard()
             with cond:
                 frames.append((begin, frame))
+                while len(frames) > 1 and frames[1][0] <= begin - max(timing.history):
+                    frames.popleft()
                 cond.notify_all()
-            stop.wait(max(0, begin + timing.capture - monotonic()))
+            sleep(0)  # Yield to the consumer even for a nonblocking capture source.
 
     def policy():
         nonlocal latest
@@ -85,7 +87,7 @@ def run(capture, infer, act, guard, cancel, log, timing=Timing()):
                 )
                 latest = (len(plans), previous, chunk)
                 cond.notify_all()
-            stop.wait(max(0, begin + timing.inference - monotonic()))
+                ready.set()
 
     threads = [
         threading.Thread(target=worker, args=(fn,), daemon=True)
@@ -94,35 +96,31 @@ def run(capture, infer, act, guard, cancel, log, timing=Timing()):
     for t in threads:
         t.start()
     try:
-        last = (-1, -1)
         deadline = start + timing.timeout
-        next_tick = start
+        last = 0
         while True:
-            if errors:
-                raise errors[0]
+            ready.wait(0.01)
             if cancel.is_set():
                 raise InterruptedError("已取消")
             guard()
+            with cond:
+                if errors:
+                    raise errors[0]
+                ready.clear()
+                plan = latest
             now = monotonic()
             if now >= deadline:
                 raise TimeoutError("任务超时，停止发送")
-            if now < next_tick:
-                cancel.wait(min(0.01, next_tick - now))
-                continue
-            with cond:
-                plan = latest
             if now - (plan[1] if plan else start) > timing.stall:
                 raise TimeoutError("采集或推理超时")
-            if plan:
-                gen, stamp, chunk = plan
-                # Drop elapsed slots instead of replaying stale inputs in a burst.
-                i = int((now - stamp) / timing.tick)
-                if 0 <= i < len(chunk) and last != (gen, i):
-                    last = gen, i
-                    log["ticks"].append([now - start, gen, i])
-                    if act(chunk[i], stamp, gen):
-                        return
-            next_tick = max(now, next_tick + timing.tick)
+            if plan is None or plan[0] == last:
+                continue
+            last, stamp, chunk = plan
+            i = int((now - stamp) / timing.slot)
+            if 0 <= i < len(chunk):
+                log["ticks"].append([now - start, last, i])
+                if act(chunk[i], stamp, last):
+                    return
     finally:
         stop.set()
         with cond:

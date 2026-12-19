@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
-from agent.loop_policy import Policy, SingleBuy
+from agent.loop_policy import Policy, ActionDecoder
 from prepare_loop import OUT
 from train_loop import GOALS, DEST
 
@@ -28,7 +28,7 @@ class Replay:
 
     def tap(self, key):
         if (key, self.state) not in [("B", 0), ("LB", 2), ("B", 3)]:
-            raise RuntimeError("unexpected tap")
+            raise RuntimeError(f"unexpected {key} in phase {self.state}")
         self.state += 1
         self.i = self.seqs[self.state]
 
@@ -45,28 +45,41 @@ class Replay:
         return True
 
 
-def simulate(policy, r, initial):
+def simulate(policy, r, initial, latency_ms=15, feedback_ms=0):
+    policy.reset()
     env = Replay(r, initial)
     log = {}
-    controller = SingleBuy(env, log)
+    controller = ActionDecoder(env, log)
     observations = []
-    # Deterministic 60ms policy cadence, 20ms ticks and 20ms inference latency.
+    # One action per fresh prediction. Feedback delay models stale display frames.
     from unittest.mock import patch
 
     clock = [0.0]
     controller.started = 0.0
     with patch("agent.loop_policy.monotonic", lambda: clock[0]):
         try:
-            for gen in range(32):
-                stamp = gen * 0.06
-                observations.append(env.frames[env.i])
-                chunk = policy.predict(
-                    ([observations[0]] * 3 + observations)[-4:], GOALS["短炮"]
-                )
-                for tick in range(1, 4):
-                    clock[0] = stamp + 0.02 * tick
-                    if controller(chunk[tick], stamp, gen):
-                        return dict(log, passed=env.state == 4)
+            visible = env.i
+            pending = []
+            for gen in range(64):
+                now = gen * latency_ms
+                while pending and pending[0][0] <= now:
+                    visible = pending.pop(0)[1]
+                observations.append(env.frames[visible])
+                frames = [
+                    observations[max(0, gen - (delay + latency_ms - 1) // latency_ms)]
+                    for delay in (180, 120, 60, 0)
+                ]
+                chunk = policy.predict(frames, GOALS["短炮"])
+                clock[0] = (now + latency_ms) / 1000
+                previous = env.i
+                if controller(chunk[latency_ms // 20], now / 1000, gen):
+                    return dict(
+                        log,
+                        passed=env.state == 4,
+                        reason=None if env.state == 4 else "early done",
+                    )
+                if previous != env.i:
+                    pending.append((now + latency_ms + feedback_ms, env.i))
         except RuntimeError as exc:
             return dict(log, passed=False, reason=str(exc))
     return dict(log, passed=False, reason=f"stalled in phase {env.state}")
@@ -77,7 +90,12 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--candidate", type=Path)
-    candidate = parser.parse_args().candidate
+    parser.add_argument(
+        "--latency", type=int, default=15, choices=range(1, 200), metavar="MS"
+    )
+    parser.add_argument("--feedback", type=int, default=0)
+    args = parser.parse_args()
+    candidate = args.candidate
     report = candidate or OUT
     DEST = candidate or DEST
     policy = Policy(DEST)
@@ -86,7 +104,9 @@ if __name__ == "__main__":
         if r["fold"] != "test" or r["items"] != ["短炮"]:
             continue
         for i in range(4):
-            result = simulate(policy, r, i)
+            result = simulate(policy, r, i, args.latency, args.feedback)
             print(r["name"], i, result["passed"], result.get("reason", ""))
             results.append(dict(name=r["name"], start=i, **result))
-    (report / "replay.json").write_text(json.dumps(results, indent=2))
+    (report / f"direct_{args.latency}_{args.feedback}.json").write_text(
+        json.dumps(results, indent=2)
+    )

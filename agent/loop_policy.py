@@ -1,5 +1,6 @@
 """OpenP2P sliding-window policy and action decoding for the first single-buy pilot."""
 
+from .memory import Memory, encode
 import numpy as np
 import torch
 from pathlib import Path
@@ -13,13 +14,31 @@ class Policy:
         self.net = torch.jit.load(
             str(Path(path) / "policy.pt"), map_location="cuda"
         ).eval()
+        self.memory = None
+        checkpoint = Path(path) / "memory.pt"
+        if checkpoint.is_file():
+            self.memory = Memory()
+            self.memory.load_state_dict(
+                torch.load(checkpoint, map_location="cpu", weights_only=True)
+            )
+            self.memory.cuda().eval()
+        self.reset()
         self.predict([np.zeros((144, 256, 3), np.uint8)] * 4, [1, 2, 2, 0, 0, 0, 0])
+
+        self.reset()
+
+    def reset(self):
+        self.hidden = None
 
     @torch.inference_mode()
     def predict(self, frames, goal):
         with torch.jit.optimized_execution(False):
             x = torch.from_numpy(np.stack(frames))[None].cuda()
-            z = self.net(x, torch.tensor([goal], device="cuda"))[0].cpu().numpy()
+            z = self.net(x, torch.tensor([goal], device="cuda"))
+            if self.memory is not None:
+                logits, self.hidden = self.memory(encode(x, z)[:, None], self.hidden)
+                z = torch.cat([logits[:, 0].softmax(-1), z[:, :, 6:]], dim=-1)
+            z = z[0].cpu().numpy()
         if (
             z.shape != (10, 8)
             or not np.isfinite(z).all()
@@ -29,82 +48,25 @@ class Policy:
         return z.round(5).tolist()
 
 
-class SingleBuy:
-    """Bound one-shot events and reject old observations, without generating missing actions."""
+class ActionDecoder:
+    """Translate each prediction directly. No confidence, sequence or retry policy."""
 
     def __init__(self, device, log):
         self.device = device
-        self.log = log
         self.events = log.setdefault("events", [])
-        self.seen = set()
-        self.last_tap = -float("inf")
-        self.proposal = None
-        self.last_move = -float("inf")
-        self.aimed = False
         self.started = monotonic()
 
     def __call__(self, row, stamp, gen):
-        if stamp <= self.last_tap:
-            return False
         label = LABELS[int(np.argmax(row[:6]))]
-        confidence = max(row[:6])
-        x, y = row[6:]
-        if self.proposal and (
-            stamp - self.proposal[2] > 0.22
-            or (self.proposal[0] != label and gen != self.proposal[1])
-        ):
-            self.proposal = None
-        if confidence < 0.50 or label == "wait":
+        if label == "wait":
             return False
-        if label == "done":
-            if "close" in self.seen:
-                self.events.append(
-                    dict(op="done", generation=gen, elapsed=monotonic() - self.started)
-                )
-                return True
-            return False
-        if "close" in self.seen or label in self.seen:
-            return False
-        if label == "open" and (self.aimed or self.seen):
-            return False
-        if label in ("aim", "click"):
-            if "click" in self.seen:
+        event = dict(op=label, generation=gen, elapsed=monotonic() - self.started)
+        if label == "aim":
+            x, y = row[6:]
+            if self.device.move(x, y):
                 return False
-            if not self.device.move(x, y):
-                self.last_move = monotonic()
-                self.aimed = True
-                self.events.append(
-                    dict(
-                        op="move",
-                        generation=gen,
-                        x=x,
-                        y=y,
-                        elapsed=monotonic() - self.started,
-                    )
-                )
-                return False
-            self.aimed = True
-            if label == "aim" or stamp <= self.last_move:
-                return False
-        # Never execute a discrete action twice. Require fresh visual evidence.
-        if confidence < 0.6:
-            return False
-        if (
-            label == "close"
-            and "click" not in self.seen
-            and ("open" in self.seen or self.aimed)
-        ):
-            return False
-        if self.proposal is None or self.proposal[0] != label:
-            self.proposal = (label, gen, stamp)
-            return False
-        if self.proposal[1] == gen:
-            return False
-        self.device.tap("LB" if label == "click" else "B")
-        self.seen.add(label)
-        self.last_tap = monotonic()
-        self.proposal = None
-        self.events.append(
-            dict(op=label, generation=gen, elapsed=self.last_tap - self.started)
-        )
-        return False
+            event.update(op="move", x=x, y=y)
+        elif label != "done":
+            self.device.tap("LB" if label == "click" else "B")
+        self.events.append(event)
+        return label == "done"

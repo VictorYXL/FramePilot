@@ -78,6 +78,25 @@ if __name__ == "__main__":
         shorty=score(z, y, short, names),
         cold=score(cold, y, short, names),
     )
+    if (DEST / "memory.pt").is_file():
+        from agent.memory import Memory, encode
+
+        memory = Memory()
+        memory.load_state_dict(
+            torch.load(DEST / "memory.pt", weights_only=True, map_location="cpu")
+        )
+        memory.cuda().eval()
+        recurrent = z.copy()
+        with torch.inference_mode():
+            for name in np.unique(names[short]):
+                ii = np.flatnonzero(names == name)
+                # Preserve chronological order; initialize the hidden state per visit.
+                features = encode(
+                    frames[hist[ii]], torch.as_tensor(z[ii], device="cuda")
+                )
+                logits, _ = memory(features[None])
+                recurrent[ii, :, :6] = logits[0].softmax(-1).cpu().numpy()
+        res["shorty_recurrent"] = score(recurrent, y, short, names)
     for k, v in res.items():
         print(
             k,

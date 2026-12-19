@@ -8,7 +8,7 @@ import numpy as np
 from prepare_basket import OUT, read
 
 BASE = Path("models/va_v1.1")
-DEST = Path("models/va_v1.2")
+DEST = Path("models/va_e1")
 GOALS = read(BASE / "goals.json")
 
 
