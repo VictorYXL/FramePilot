@@ -1,5 +1,7 @@
 # FramePilot
 
+For current VA testing on Windows, use `tools/test_va/test_va.cmd` from the workspace root. The RP2040 Pico sends keyboard and mouse events. The range demos below are separate historical examples.
+
 FramePilot contains the core training, evaluation, capture and policy code.
 See [OpenP2P training and evaluation](open_p2p/README.md) for model workflows.
 The workspace keeps model weights, reusable tools and temporary experiments
